@@ -206,9 +206,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
       const data = await response.json();
       if (!response.ok || !data.schedule) {
+        const details =
+          typeof data.details === 'string' ? data.details : '';
+      
         setErrorMessage(
-          data.error ||
-            'Could not extract schedule from this file. Please try another page or clearer image.'
+          [data.error || 'Extraction failed', details]
+            .filter(Boolean)
+            .join(' — ')
         );
         return;
       }
