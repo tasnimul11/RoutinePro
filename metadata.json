@@ -1,0 +1,6 @@
+{
+  "name": "RoutinePro by THP",
+  "description": "Minimal academic schedule studio to extract, edit, style, and export clean course routines from PDFs or images.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
