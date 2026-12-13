@@ -1,20 +1,31 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+**Super Features-Make your _boring_ Routine WONDERFUL
+**
+**PDF, Image & Ctrl+V Paste UPLOAD
+**Click Upload Routine to drop, browse, or press Ctrl+V inside the upload window to paste a PDF or image.
 
-# Run and deploy your AI Studio app
+**Drag, Copy, Merge & Split
+**Drag cells to move or swap. Use Ctrl+C/V to copy/paste, Ctrl+D to duplicate, or merge and split slots.
 
-This contains everything you need to run your app locally.
+**Simple & Detailed Modes
+**Toggle Simple for a clean student view or Detailed to show teachers and the course legend.
 
-View your app in AI Studio: https://ai.studio/apps/4d16c1fe-f0f7-442e-82a5-44b62930636b
+**Palettes & Cell Colors
+**Switch global palettes in the toolbar, or select a cell to recolor it or all slots of that course.
 
-## Run Locally
+**Typography, Alignment & Links
+**Edit text, font, size (7px–22px), bold/italic/underline, alignment, notes, and URLs that stay clickable in exported PDFs.
 
-**Prerequisites:**  Node.js
+**Logo & Custom SVG/PNG Icons
+**Upload your institution emblem in Header & Logo, or click + Add Icon in a cell to upload SVG/PNG icons.
 
+**Multi-Size Export
+**Click Export to save PDF, PNG, or JPG in A4, Letter, Legal, A3, or 16:9 HD with a THP watermark.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+**Dark Mode & Sheet Theme
+**Toggle Light/Dark in the top bar, or switch the timetable surface between Paper and Dark Sheet.
+
+**Editable Days, Slots & Blank Grid
+**Click any day label or open Sheet Settings to add/edit days (e.g. FRI, SAT, SUN), time slots, or start a Blank Grid.
+
+**Private Session
+**Schedule text auto-saves locally; uploaded PDFs, images, logos, and icons stay in memory only.
