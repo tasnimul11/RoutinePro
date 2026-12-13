@@ -23,13 +23,13 @@ const STUDIO_FEATURES = [
     icon: FileUp,
     title: 'PDF, Image & Ctrl+V Paste',
     description:
-      'Click Upload Routine to drop, browse, or press Ctrl+V inside the upload window to paste a PDF or image.',
+      'Click Upload Routine, drop a PDF/image, or press Ctrl+V anywhere to paste from your clipboard.',
   },
   {
     icon: GripVertical,
-    title: 'Drag, Copy, Merge & Split',
+    title: 'Drag, Merge & Split',
     description:
-      'Drag cells to move or swap. Use Ctrl+C/V to copy/paste, Ctrl+D to duplicate, or merge and split slots.',
+      'Drag cells to move or swap. Select a cell to merge right, split slots, or split/merge parallel rows.',
   },
   {
     icon: Users,
@@ -47,7 +47,7 @@ const STUDIO_FEATURES = [
     icon: Type,
     title: 'Typography, Alignment & Links',
     description:
-      'Edit text, font, size (7px–22px), bold/italic/underline, alignment, notes, and URLs that stay clickable in exported PDFs.',
+      'Select any cell to edit text, font, size, bold/italic/underline, alignment, notes, or clickable URLs.',
   },
   {
     icon: ImagePlus,
@@ -75,7 +75,7 @@ const STUDIO_FEATURES = [
   },
   {
     icon: ShieldCheck,
-    title: 'Private Session',
+    title: 'Private Session Storage',
     description:
       'Schedule text auto-saves locally; uploaded PDFs, images, logos, and icons stay in memory only.',
   },

@@ -215,11 +215,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <p>
                 Watermark: <strong className="text-slate-700 dark:text-slate-200">THP</strong> (bottom-right)
               </p>
-              {format === 'pdf' && (
-                <p>
-                  Links: <strong className="text-slate-700 dark:text-slate-200">Clickable in PDF</strong>
-                </p>
-              )}
             </div>
           </div>
 

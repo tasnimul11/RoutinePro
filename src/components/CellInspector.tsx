@@ -8,10 +8,7 @@ import {
   Bold,
   ChevronDown,
   ChevronUp,
-  ClipboardPaste,
   Columns2,
-  Copy,
-  CopyPlus,
   ImagePlus,
   Italic,
   Link2,
@@ -23,13 +20,7 @@ import {
   Underline,
   X,
 } from 'lucide-react';
-import {
-  FONT_FAMILIES,
-  FONT_SIZE_OPTIONS,
-  MAX_FONT_SIZE,
-  MIN_FONT_SIZE,
-  SWATCH_COLORS,
-} from '../data/palettes';
+import { FONT_FAMILIES, SWATCH_COLORS } from '../data/palettes';
 import {
   CellIconId,
   CellTextAlign,
@@ -49,13 +40,9 @@ interface CellInspectorProps {
   inspectorTarget: 'cell' | 'header';
   customLogoUrl: string | null;
   customIcons: CustomCellIcon[];
-  hasCopiedCell: boolean;
   onCloseMobile?: () => void;
   onUpdateCell: (cellId: string, patch: Partial<RoutineCell>) => void;
   onApplyColorToCourse: (courseCode: string, color: string) => void;
-  onCopyCell: (cellId: string) => void;
-  onPasteCell: (cellId: string) => void;
-  onDuplicateCell: (cellId: string) => void;
   onMergeRight: (cellId: string) => void;
   onShrinkRight: (cellId: string) => void;
   onSplitHorizontal: (cellId: string) => void;
@@ -81,13 +68,9 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
   inspectorTarget,
   customLogoUrl,
   customIcons,
-  hasCopiedCell,
   onCloseMobile,
   onUpdateCell,
   onApplyColorToCourse,
-  onCopyCell,
-  onPasteCell,
-  onDuplicateCell,
   onMergeRight,
   onShrinkRight,
   onSplitHorizontal,
@@ -446,46 +429,6 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
                 Merge Down
               </button>
             </div>
-
-            {/* Copy, Paste & Duplicate */}
-            <div className="pt-1.5 space-y-1.5">
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  title="Copy cell (Ctrl+C)"
-                  aria-label="Copy cell (Ctrl+C)"
-                  onClick={() => onCopyCell(selectedCell.id)}
-                  className="flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                >
-                  <Copy className="w-3.5 h-3.5 shrink-0" />
-                  <span>Copy</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasCopiedCell}
-                  title="Paste copied cell (Ctrl+V)"
-                  aria-label="Paste copied cell (Ctrl+V)"
-                  onClick={() => onPasteCell(selectedCell.id)}
-                  className="flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                >
-                  <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
-                  <span>Paste</span>
-                </button>
-                <button
-                  type="button"
-                  title="Duplicate cell (Ctrl+D)"
-                  aria-label="Duplicate cell (Ctrl+D)"
-                  onClick={() => onDuplicateCell(selectedCell.id)}
-                  className="flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                >
-                  <CopyPlus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Duplicate</span>
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                Shortcuts: Ctrl+C copy · Ctrl+V paste · Ctrl+D duplicate
-              </p>
-            </div>
           </section>
 
           {/* Typography, Formatting & Text Alignment */}
@@ -602,9 +545,9 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                Font Size (7–22px)
+                Font Size
               </span>
-              <div className="flex items-center border border-slate-200 dark:border-slate-700 rounded-md overflow-hidden bg-white dark:bg-slate-800/80">
+              <div className="flex items-center border border-slate-200 dark:border-slate-700 rounded-md overflow-hidden">
                 <button
                   type="button"
                   aria-label="Decrease cell font size"
@@ -612,7 +555,7 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
                     onUpdateCell(selectedCell.id, {
                       style: {
                         ...selectedCell.style,
-                        fontSize: Math.max(MIN_FONT_SIZE, currentFontSize - 1),
+                        fontSize: Math.max(9, currentFontSize - 1),
                       },
                     })
                   }
@@ -620,25 +563,9 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
                 >
                   <Minus className="w-3 h-3" />
                 </button>
-                <select
-                  aria-label="Cell font size"
-                  value={currentFontSize}
-                  onChange={(e) =>
-                    onUpdateCell(selectedCell.id, {
-                      style: {
-                        ...selectedCell.style,
-                        fontSize: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="bg-transparent px-1.5 py-1 text-xs font-medium tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer"
-                >
-                  {FONT_SIZE_OPTIONS.map((sz) => (
-                    <option key={sz} value={sz} className="bg-white dark:bg-slate-800">
-                      {sz}px
-                    </option>
-                  ))}
-                </select>
+                <span className="px-2.5 text-xs font-medium tabular-nums">
+                  {currentFontSize}px
+                </span>
                 <button
                   type="button"
                   aria-label="Increase cell font size"
@@ -646,7 +573,7 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
                     onUpdateCell(selectedCell.id, {
                       style: {
                         ...selectedCell.style,
-                        fontSize: Math.min(MAX_FONT_SIZE, currentFontSize + 1),
+                        fontSize: Math.min(22, currentFontSize + 1),
                       },
                     })
                   }
