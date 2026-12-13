@@ -15,8 +15,6 @@ import {
 
 interface UploadModalProps {
   open: boolean;
-  initialFile?: File | null;
-  onInitialFileConsumed?: () => void;
   onClose: () => void;
   onExtracted: (raw: RawExtractedSchedule) => void;
   onLoadSample: () => void;
@@ -25,8 +23,6 @@ interface UploadModalProps {
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   open,
-  initialFile,
-  onInitialFileConsumed,
   onClose,
   onExtracted,
   onLoadSample,
@@ -131,14 +127,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Load any file pasted globally from the main workspace
-  useEffect(() => {
-    if (!open || !initialFile) return;
-    void processSelectedFile(initialFile);
-    onInitialFileConsumed?.();
-  }, [open, initialFile]);
-
-  // Support Ctrl+V / Cmd+V pasting an image or PDF directly while the upload modal is open
+  // Support Ctrl+V / Cmd+V pasting an image or PDF strictly while the upload modal is open
   useEffect(() => {
     if (!open) return;
     const onPaste = (e: ClipboardEvent) => {
@@ -206,13 +195,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
       const data = await response.json();
       if (!response.ok || !data.schedule) {
-        const details =
-          typeof data.details === 'string' ? data.details : '';
-      
         setErrorMessage(
-          [data.error || 'Extraction failed', details]
-            .filter(Boolean)
-            .join(' — ')
+          data.error ||
+            'Could not extract schedule from this file. Please try another page or clearer image.'
         );
         return;
       }

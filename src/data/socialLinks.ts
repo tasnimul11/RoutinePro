@@ -41,8 +41,8 @@ export const SOCIAL_LINKS: SocialLinkItem[] = [
   },
   {
     id: 'email',
-    label: 'Email',
-    handle: 'Email',
+    label: 'Report Error',
+    handle: 'Report Error',
     url: 'mailto:tasnimulx@gmail.com',
   },
 ];

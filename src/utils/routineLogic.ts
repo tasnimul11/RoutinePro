@@ -866,6 +866,215 @@ export function extractClipboardRoutineFile(
   return null;
 }
 
+export type CopiedCellPayload = Pick<
+  RoutineCell,
+  | 'courseCode'
+  | 'courseTitle'
+  | 'sectionTag'
+  | 'room'
+  | 'teacherShort'
+  | 'teacherFull'
+  | 'customNote'
+  | 'hyperlink'
+  | 'icon'
+  | 'customIconId'
+  | 'bgColor'
+  | 'style'
+  | 'isLab'
+  | 'colSpan'
+>;
+
+/**
+ * Extracts a deep-cloned copyable payload from a class cell for Ctrl+C / Ctrl+V.
+ */
+export function extractCellPayload(
+  schedule: RoutineSchedule,
+  cellId: string
+): CopiedCellPayload | null {
+  const cell = schedule.cells.find((c) => c.id === cellId);
+  if (!cell) return null;
+  return {
+    courseCode: cell.courseCode,
+    courseTitle: cell.courseTitle,
+    sectionTag: cell.sectionTag,
+    room: cell.room,
+    teacherShort: cell.teacherShort,
+    teacherFull: cell.teacherFull,
+    customNote: cell.customNote,
+    hyperlink: cell.hyperlink,
+    icon: cell.icon,
+    customIconId: cell.customIconId,
+    bgColor: cell.bgColor,
+    style: cell.style ? { ...cell.style } : undefined,
+    isLab: cell.isLab,
+    colSpan: cell.colSpan,
+  };
+}
+
+/**
+ * Pastes a copied cell's content and styling onto an existing target cell while
+ * preserving the target cell's grid coordinates and span.
+ */
+export function pasteCellPayload(
+  schedule: RoutineSchedule,
+  targetCellId: string,
+  payload: CopiedCellPayload
+): RoutineSchedule {
+  const exists = schedule.cells.some((c) => c.id === targetCellId);
+  if (!exists) return schedule;
+
+  return {
+    ...schedule,
+    cells: schedule.cells.map((c) =>
+      c.id === targetCellId
+        ? {
+            ...c,
+            courseCode: payload.courseCode,
+            courseTitle: payload.courseTitle,
+            sectionTag: payload.sectionTag,
+            room: payload.room,
+            teacherShort: payload.teacherShort,
+            teacherFull: payload.teacherFull,
+            customNote: payload.customNote,
+            hyperlink: payload.hyperlink,
+            icon: payload.icon,
+            customIconId: payload.customIconId,
+            bgColor: payload.bgColor,
+            style: payload.style ? { ...payload.style } : undefined,
+            isLab: payload.isLab,
+          }
+        : c
+    ),
+    updatedAt: Date.now(),
+  };
+}
+
+/**
+ * Duplicates a class cell (Ctrl+D) into the nearest available empty slot:
+ * 1) Immediately to the right on the same day/subRow,
+ * 2) Nearest empty slot on the same day,
+ * 3) Nearest empty slot on subsequent days (wrapping around).
+ */
+export function duplicateCell(
+  schedule: RoutineSchedule,
+  sourceCellId: string
+): { schedule: RoutineSchedule; newCellId: string | null } {
+  const source = schedule.cells.find((c) => c.id === sourceCellId);
+  if (!source) return { schedule, newCellId: null };
+
+  const numDays = schedule.days.length;
+  const numSlots = schedule.timeSlots.length;
+
+  const tryPlaceAt = (
+    dayIndex: number,
+    subRow: number,
+    startSlot: number,
+    preferredColSpan: number,
+    preferredRowSpan: number
+  ): {
+    dayIndex: number;
+    subRow: number;
+    rowSpan: number;
+    startSlot: number;
+    colSpan: number;
+  } | null => {
+    const daySubRows = Math.max(1, schedule.daySubRows[dayIndex] ?? 1);
+    if (subRow < 0 || subRow >= daySubRows) return null;
+    const rowSpan = Math.max(1, Math.min(preferredRowSpan, daySubRows - subRow));
+    const maxColSpan = Math.min(preferredColSpan, numSlots - startSlot);
+
+    for (let colSpan = maxColSpan; colSpan >= 1; colSpan--) {
+      const candidate = { dayIndex, subRow, rowSpan, startSlot, colSpan };
+      if (!hasOverlap(schedule, candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  let placement: {
+    dayIndex: number;
+    subRow: number;
+    rowSpan: number;
+    startSlot: number;
+    colSpan: number;
+  } | null = null;
+
+  // 1. Immediately to the right on the same day & subRow
+  const rightSlot = source.startSlot + source.colSpan;
+  if (rightSlot < numSlots) {
+    placement = tryPlaceAt(
+      source.dayIndex,
+      source.subRow,
+      rightSlot,
+      source.colSpan,
+      source.rowSpan
+    );
+  }
+
+  // 2. Scan remaining slots on the same day (preferring source.subRow first)
+  if (!placement) {
+    const subRowCount = Math.max(1, schedule.daySubRows[source.dayIndex] ?? 1);
+    const subRowOrder = [
+      source.subRow,
+      ...Array.from({ length: subRowCount }, (_, i) => i).filter((r) => r !== source.subRow),
+    ];
+    for (const sr of subRowOrder) {
+      for (let slot = 0; slot < numSlots; slot++) {
+        placement = tryPlaceAt(source.dayIndex, sr, slot, source.colSpan, 1);
+        if (placement) break;
+      }
+      if (placement) break;
+    }
+  }
+
+  // 3. Scan subsequent days (wrapping around) preferring source.startSlot first
+  if (!placement) {
+    for (let offset = 1; offset < numDays; offset++) {
+      const dayIndex = (source.dayIndex + offset) % numDays;
+      const subRowCount = Math.max(1, schedule.daySubRows[dayIndex] ?? 1);
+      const dayRowSpan = subRowCount;
+      // Prefer same time slot first
+      placement = tryPlaceAt(dayIndex, 0, source.startSlot, source.colSpan, dayRowSpan);
+      if (placement) break;
+
+      for (let sr = 0; sr < subRowCount; sr++) {
+        for (let slot = 0; slot < numSlots; slot++) {
+          placement = tryPlaceAt(dayIndex, sr, slot, source.colSpan, 1);
+          if (placement) break;
+        }
+        if (placement) break;
+      }
+      if (placement) break;
+    }
+  }
+
+  if (!placement) {
+    return { schedule, newCellId: null };
+  }
+
+  const newCellId = `${source.id}-dup-${Date.now()}`;
+  const duplicated: RoutineCell = {
+    ...source,
+    id: newCellId,
+    dayIndex: placement.dayIndex,
+    subRow: placement.subRow,
+    rowSpan: placement.rowSpan,
+    startSlot: placement.startSlot,
+    colSpan: placement.colSpan,
+    style: source.style ? { ...source.style } : undefined,
+  };
+
+  return {
+    schedule: {
+      ...schedule,
+      cells: [...schedule.cells, duplicated],
+      updatedAt: Date.now(),
+    },
+    newCellId,
+  };
+}
+
 /**
  * Deletes a cell and collapses unused parallel sub-rows on that day if possible.
  */
@@ -1149,7 +1358,7 @@ export function normalizeExtractedSchedule(
       semesterSubtitle: String(raw.semesterSubtitle || 'Class Routine').trim(),
       cornerCode: String(raw.cornerCode || '').trim(),
       cornerSub: String(raw.cornerSub || 'ALL').trim(),
-      showDefaultCrest: true,
+      showDefaultCrest: false,
       departmentColor: palette.deptColor,
       subtitleColor: palette.subColor,
       footnote: '',

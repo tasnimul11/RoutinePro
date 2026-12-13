@@ -11,7 +11,16 @@ import {
   RoutineCell,
   RoutineSchedule,
 } from '../types/routine';
-import { buildDayGrid } from './routineLogic';
+import { buildDayGrid, sanitizeHyperlink } from './routineLogic';
+
+export interface PdfLinkAnnotation {
+  cellId: string;
+  url: string;
+  xMm: number;
+  yMm: number;
+  wMm: number;
+  hMm: number;
+}
 
 export interface PaperDimensionsMm {
   width: number;
@@ -43,6 +52,170 @@ export function getPaperDimensions(
     widthPx: Math.round(widthMm * pxPerMm),
     heightPx: Math.round(heightMm * pxPerMm),
   };
+}
+
+interface ExportLayoutMetrics {
+  widthMm: number;
+  heightMm: number;
+  widthPx: number;
+  heightPx: number;
+  padX: number;
+  padTop: number;
+  padBottom: number;
+  contentW: number;
+  headerHeight: number;
+  showLegend: boolean;
+  gridTop: number;
+  footerReserve: number;
+  legendReserve: number;
+  gridHeight: number;
+  numSlots: number;
+  dayColW: number;
+  slotColW: number;
+  timeHeaderH: number;
+  dayHeights: number[];
+}
+
+function computeExportLayout(
+  schedule: RoutineSchedule,
+  options: ExportOptions
+): ExportLayoutMetrics {
+  const { widthMm, heightMm, widthPx, heightPx } = getPaperDimensions(
+    options.paperSize,
+    options.orientation
+  );
+  const padX = Math.round(widthPx * 0.024);
+  const padTop = Math.round(heightPx * 0.022);
+  const padBottom = Math.round(heightPx * 0.028);
+  const contentW = widthPx - padX * 2;
+  const headerHeight = Math.round(heightPx * 0.115);
+
+  const showLegend =
+    options.includeLegend &&
+    schedule.mode === 'detailed' &&
+    schedule.courseLegend.length > 0;
+
+  const gridTop = padTop + headerHeight + Math.round(heightPx * 0.01);
+  const footerReserve = Math.round(heightPx * 0.032);
+  const legendReserve = showLegend
+    ? Math.min(
+        Math.round(heightPx * 0.26),
+        Math.round(heightPx * 0.05) +
+          schedule.courseLegend.length * Math.round(heightPx * 0.024)
+      )
+    : 0;
+  const gridHeight = heightPx - gridTop - padBottom - footerReserve - legendReserve;
+
+  const numSlots = Math.max(1, schedule.timeSlots.length);
+  const dayColW = Math.round(contentW * 0.082);
+  const slotColW = (contentW - dayColW) / numSlots;
+  const timeHeaderH = Math.round(Math.min(gridHeight * 0.11, heightPx * 0.068));
+
+  const bodyH = gridHeight - timeHeaderH;
+  const dayWeights = schedule.days.map((_, d) =>
+    Math.max(1, schedule.daySubRows[d] ?? 1) > 1 ? 1.28 : 1
+  );
+  const totalWeight = Math.max(
+    1,
+    dayWeights.reduce((acc, w) => acc + w, 0)
+  );
+  const dayHeights = dayWeights.map((w) => (bodyH * w) / totalWeight);
+
+  return {
+    widthMm,
+    heightMm,
+    widthPx,
+    heightPx,
+    padX,
+    padTop,
+    padBottom,
+    contentW,
+    headerHeight,
+    showLegend,
+    gridTop,
+    footerReserve,
+    legendReserve,
+    gridHeight,
+    numSlots,
+    dayColW,
+    slotColW,
+    timeHeaderH,
+    dayHeights,
+  };
+}
+
+/**
+ * Computes exact PDF millimeter link annotation rectangles for every cell that
+ * carries a valid http(s) hyperlink, using the exact same layout metrics as the
+ * canvas renderer.
+ */
+export function computeExportPdfLinks(
+  schedule: RoutineSchedule,
+  options: ExportOptions
+): PdfLinkAnnotation[] {
+  const layout = computeExportLayout(schedule, options);
+  const {
+    widthMm,
+    heightMm,
+    widthPx,
+    heightPx,
+    padX,
+    gridTop,
+    timeHeaderH,
+    dayColW,
+    slotColW,
+    numSlots,
+    dayHeights,
+  } = layout;
+
+  const links: PdfLinkAnnotation[] = [];
+  let cursorY = gridTop + timeHeaderH;
+
+  for (let d = 0; d < schedule.days.length; d++) {
+    const dayH = dayHeights[d];
+    const subRows = Math.max(1, schedule.daySubRows[d] ?? 1);
+    const subRowH = dayH / subRows;
+    const matrix = buildDayGrid(schedule, d);
+
+    for (let sr = 0; sr < subRows; sr++) {
+      for (let s = 0; s < numSlots; s++) {
+        const entry = matrix[sr][s];
+        if (entry.type !== 'cell') continue;
+        const safeUrl = sanitizeHyperlink(entry.cell.hyperlink);
+        if (!safeUrl) continue;
+
+        const cellX = padX + dayColW + s * slotColW;
+        const cellY = cursorY + sr * subRowH;
+        const cellW = entry.colSpan * slotColW;
+        const cellH = entry.rowSpan * subRowH;
+
+        links.push({
+          cellId: entry.cell.id,
+          url: safeUrl,
+          xMm: (cellX / widthPx) * widthMm,
+          yMm: (cellY / heightPx) * heightMm,
+          wMm: (cellW / widthPx) * widthMm,
+          hMm: (cellH / heightPx) * heightMm,
+        });
+      }
+    }
+
+    cursorY += dayH;
+  }
+
+  return links;
+}
+
+/**
+ * Attaches clickable URI link annotations to a jsPDF instance.
+ */
+export function attachPdfHyperlinks(
+  pdf: jsPDF,
+  links: PdfLinkAnnotation[]
+): void {
+  for (const link of links) {
+    pdf.link(link.xMm, link.yMm, link.wMm, link.hMm, { url: link.url });
+  }
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -126,10 +299,25 @@ export async function renderRoutineToCanvas(
   customLogoDataUrl: string | null,
   customIcons: CustomCellIcon[] = []
 ): Promise<HTMLCanvasElement> {
-  const { widthPx, heightPx } = getPaperDimensions(
-    options.paperSize,
-    options.orientation
-  );
+  const layout = computeExportLayout(schedule, options);
+  const {
+    widthPx,
+    heightPx,
+    padX,
+    padTop,
+    padBottom,
+    contentW,
+    headerHeight,
+    showLegend,
+    gridTop,
+    legendReserve,
+    gridHeight,
+    numSlots,
+    dayColW,
+    slotColW,
+    timeHeaderH,
+    dayHeights,
+  } = layout;
 
   const canvas = document.createElement('canvas');
   canvas.width = widthPx;
@@ -151,15 +339,9 @@ export async function renderRoutineToCanvas(
   ctx.fillStyle = pageBg;
   ctx.fillRect(0, 0, widthPx, heightPx);
 
-  const padX = Math.round(widthPx * 0.024);
-  const padTop = Math.round(heightPx * 0.022);
-  const padBottom = Math.round(heightPx * 0.028);
-  const contentW = widthPx - padX * 2;
-
   const fontStack = `"${schedule.globalFont}", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif`;
 
   // 1. Draw Institution Header
-  const headerHeight = Math.round(heightPx * 0.115);
   const logoSize = Math.round(headerHeight * 0.78);
 
   let logoImg: HTMLImageElement | null = null;
@@ -224,34 +406,7 @@ export async function renderRoutineToCanvas(
     }
   }
 
-  // 2. Compute Grid vs Optional Legend vertical budget
-  const showLegend =
-    options.includeLegend &&
-    schedule.mode === 'detailed' &&
-    schedule.courseLegend.length > 0;
-
-  const gridTop = padTop + headerHeight + Math.round(heightPx * 0.01);
-  const footerReserve = Math.round(heightPx * 0.032);
-  const legendReserve = showLegend
-    ? Math.min(
-        Math.round(heightPx * 0.26),
-        Math.round(heightPx * 0.05) + schedule.courseLegend.length * Math.round(heightPx * 0.024)
-      )
-    : 0;
-  const gridHeight = heightPx - gridTop - padBottom - footerReserve - legendReserve;
-
-  const numSlots = Math.max(1, schedule.timeSlots.length);
-  const dayColW = Math.round(contentW * 0.082);
-  const slotColW = (contentW - dayColW) / numSlots;
-  const timeHeaderH = Math.round(Math.min(gridHeight * 0.11, heightPx * 0.068));
-
-  const bodyH = gridHeight - timeHeaderH;
-  // Allocate height proportionally across days (days with 2 subrows get slightly more room)
-  const dayWeights = schedule.days.map((_, d) =>
-    Math.max(1, schedule.daySubRows[d] ?? 1) > 1 ? 1.28 : 1
-  );
-  const totalWeight = dayWeights.reduce((acc, w) => acc + w, 0);
-  const dayHeights = dayWeights.map((w) => (bodyH * w) / totalWeight);
+  // 2. Grid vs Optional Legend dimensions already computed via computeExportLayout()
 
   // Preload any used cell icons (built-in and session custom SVG/PNG icons)
   const customIconMap = new Map(customIcons.map((ci) => [ci.id, ci]));
@@ -372,7 +527,7 @@ export async function renderRoutineToCanvas(
           Math.min(cellH * (entry.rowSpan === 1 && subRows > 1 ? 0.19 : 0.16), slotColW * 0.165) *
             sizeScale
         );
-        const fontPx = Math.max(13, Math.min(36, baseCellFont));
+        const fontPx = Math.max(8, Math.min(48, baseCellFont));
         const fontStylePrefix = `${cell.style?.italic ? 'italic ' : ''}${
           cell.style?.bold === false ? '500' : '700'
         }`;
@@ -473,7 +628,7 @@ export async function renderRoutineToCanvas(
 
         ctx.textAlign = cellTextAlign;
         for (const item of lines) {
-          const fittedSize = Math.max(11, Math.round(item.size * fitRatio));
+          const fittedSize = Math.max(7, Math.round(item.size * fitRatio));
           ctx.fillStyle = item.color;
           ctx.font = `${item.weight} ${fittedSize}px ${cellFontFamily}`;
           drawTextWithOptionalUnderline(ctx, item.text, textAnchorX, lineY, item.underline);
@@ -501,6 +656,27 @@ export async function renderRoutineToCanvas(
             const iconY = cellY + (cellH - drawH) / 2;
             ctx.drawImage(iconImg, iconX, iconY, drawW, drawH);
           }
+        }
+
+        // Subtle top-right external-link indicator when cell has a valid hyperlink
+        if (sanitizeHyperlink(cell.hyperlink)) {
+          const indicatorSize = Math.max(10, Math.round(Math.min(cellW, cellH) * 0.11));
+          const ix = cellX + cellW - indicatorSize - 7;
+          const iy = cellY + 7;
+          ctx.save();
+          ctx.strokeStyle = inkColor;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = Math.max(1.4, indicatorSize * 0.13);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(ix + indicatorSize * 0.35, iy);
+          ctx.lineTo(ix + indicatorSize, iy);
+          ctx.lineTo(ix + indicatorSize, iy + indicatorSize * 0.65);
+          ctx.moveTo(ix + indicatorSize, iy);
+          ctx.lineTo(ix + indicatorSize * 0.2, iy + indicatorSize * 0.8);
+          ctx.stroke();
+          ctx.restore();
         }
 
         ctx.restore();
@@ -640,6 +816,8 @@ export async function exportRoutineDocument(
     });
     const imgData = canvas.toDataURL('image/png');
     pdf.addImage(imgData, 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
+    const pdfLinks = computeExportPdfLinks(schedule, options);
+    attachPdfHyperlinks(pdf, pdfLinks);
     pdf.save(`${safeBaseName}-${options.paperSize}.pdf`);
     return;
   }

@@ -55,8 +55,22 @@ function isSafeFooterHref(url: string): boolean {
   }
 }
 
+function buildReportErrorHref(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('mailto:') || trimmed.includes('?')) {
+    return trimmed;
+  }
+  const params = new URLSearchParams({
+    subject: 'RoutinePro - Error Report',
+    body: 'Hi,\n\nI faced the following error in RoutinePro:\n\n',
+  });
+  return `${trimmed}?${params.toString().replace(/\+/g, '%20')}`;
+}
+
 export const StudioFooter: React.FC = () => {
   const activeLinks = SOCIAL_LINKS.filter((item) => isSafeFooterHref(item.url));
+  const socialLinks = activeLinks.filter((item) => item.id !== 'email');
+  const emailLink = activeLinks.find((item) => item.id === 'email');
 
   return (
     <footer className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 lg:px-6 py-2">
@@ -65,27 +79,44 @@ export const StudioFooter: React.FC = () => {
           Made with 💖 by Tasnimul Hasan Prottoy, AUST EEE-51
         </p>
 
-        {activeLinks.length > 0 && (
+        {(socialLinks.length > 0 || emailLink) && (
           <nav
-            aria-label="Social links"
-            className="flex items-center justify-center gap-1"
+            aria-label="Social links and error reporting"
+            className="flex flex-wrap items-center justify-center gap-1"
           >
-            {activeLinks.map((link) => {
-              const isMail = link.url.trim().startsWith('mailto:');
-              return (
+            {socialLinks.map((link) => (
+              <a
+                key={link.id}
+                href={link.url.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={link.label}
+                title={link.label}
+                className="inline-flex items-center justify-center p-1.5 rounded-md text-slate-500 dark:text-slate-400 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <SocialPlatformIcon id={link.id} />
+              </a>
+            ))}
+
+            {emailLink && (
+              <>
+                {socialLinks.length > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 h-3.5 w-px bg-slate-200 dark:bg-slate-700"
+                  />
+                )}
                 <a
-                  key={link.id}
-                  href={link.url.trim()}
-                  target={isMail ? undefined : '_blank'}
-                  rel={isMail ? undefined : 'noopener noreferrer'}
-                  aria-label={link.label}
-                  title={link.label}
-                  className="inline-flex items-center justify-center p-1.5 rounded-md text-slate-500 dark:text-slate-400 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  href={buildReportErrorHref(emailLink.url)}
+                  aria-label="Report Error via email"
+                  title="Report an error via email"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
                 >
-                  <SocialPlatformIcon id={link.id} />
+                  <SocialPlatformIcon id="email" />
+                  <span>Report Error</span>
                 </a>
-              );
-            })}
+              </>
+            )}
           </nav>
         )}
       </div>

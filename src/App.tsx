@@ -3,12 +3,12 @@ import {
   Download,
   FilePlus2,
   Image as ImageIcon,
+  LayoutTemplate,
   ListChecks,
   Minus,
   Moon,
   Palette,
   Plus,
-  RotateCcw,
   SlidersHorizontal,
   Sun,
   Undo2,
@@ -21,7 +21,14 @@ import { RoutineSheet } from './components/RoutineSheet';
 import { StudioFooter } from './components/StudioFooter';
 import { UploadModal } from './components/UploadModal';
 import { createBlankRoutine, DEFAULT_ROUTINE } from './data/defaultRoutine';
-import { COLOR_PALETTES, FONT_FAMILIES, getPaletteById } from './data/palettes';
+import {
+  COLOR_PALETTES,
+  FONT_FAMILIES,
+  FONT_SIZE_OPTIONS,
+  getPaletteById,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+} from './data/palettes';
 import {
   CustomCellIcon,
   FontFamilyId,
@@ -33,14 +40,17 @@ import {
   addDayRow,
   applyColorPalette,
   applyColorToCourse,
+  CopiedCellPayload,
   deleteCell,
-  extractClipboardRoutineFile,
+  duplicateCell,
+  extractCellPayload,
   mergeCellRight,
   mergeCellVertically,
   moveDayRow,
   moveOrSwapCell,
   normalizeExtractedSchedule,
   parseStoredSchedule,
+  pasteCellPayload,
   RawExtractedSchedule,
   removeDayRow,
   renameDay,
@@ -72,11 +82,12 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-    return DEFAULT_ROUTINE;
+    return createBlankRoutine();
   });
 
   const [history, setHistory] = useState<RoutineSchedule[]>([]);
   const [selectedCellId, setSelectedCellId] = useState<string | null>(null);
+  const [copiedCell, setCopiedCell] = useState<CopiedCellPayload | null>(null);
   const [inspectorTarget, setInspectorTarget] = useState<'cell' | 'header'>('header');
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
 
@@ -85,7 +96,6 @@ export default function App() {
   const [customIcons, setCustomIcons] = useState<CustomCellIcon[]>([]);
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [pastedRoutineFile, setPastedRoutineFile] = useState<File | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [featuresModalOpen, setFeaturesModalOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -146,33 +156,131 @@ export default function App() {
     });
   }, []);
 
-  // Keyboard Undo (Ctrl/Cmd + Z)
+  const handleCopyCell = useCallback(
+    (cellId: string) => {
+      const payload = extractCellPayload(schedule, cellId);
+      if (!payload) return;
+      setCopiedCell(payload);
+      const label =
+        [payload.courseCode, payload.sectionTag].filter(Boolean).join(' ') || 'cell';
+      showNotice(`Copied ${label} — press Ctrl+V on another cell to paste`);
+    },
+    [schedule, showNotice]
+  );
+
+  const handlePasteCell = useCallback(
+    (targetCellId: string) => {
+      if (!copiedCell) return;
+      const next = pasteCellPayload(schedule, targetCellId, copiedCell);
+      if (next === schedule) return;
+      setHistory((h) => [...h.slice(-24), schedule]);
+      setSchedule(next);
+      const label =
+        [copiedCell.courseCode, copiedCell.sectionTag].filter(Boolean).join(' ') ||
+        'cell';
+      showNotice(`Pasted ${label} onto selected cell`);
+    },
+    [copiedCell, schedule, showNotice]
+  );
+
+  const handleDuplicateCell = useCallback(
+    (cellId: string) => {
+      const res = duplicateCell(schedule, cellId);
+      if (res.schedule === schedule || !res.newCellId) {
+        showNotice('No empty slot available to duplicate');
+        return;
+      }
+      setHistory((h) => [...h.slice(-24), schedule]);
+      setSchedule(res.schedule);
+      setSelectedCellId(res.newCellId);
+      setInspectorTarget('cell');
+      const duplicated = res.schedule.cells.find((c) => c.id === res.newCellId);
+      const label =
+        [duplicated?.courseCode, duplicated?.sectionTag]
+          .filter(Boolean)
+          .join(' ') || 'cell';
+      showNotice(`Duplicated ${label}`);
+    },
+    [schedule, showNotice]
+  );
+
+  // Keyboard shortcuts: Undo (Ctrl/Cmd+Z), Copy Cell (Ctrl/Cmd+C), Duplicate Cell (Ctrl/Cmd+D)
   useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        el.isContentEditable
+      );
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (uploadModalOpen || exportModalOpen || featuresModalOpen) return;
+      if (isEditableTarget(e.target)) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
         e.preventDefault();
         handleUndo();
+      } else if (key === 'c') {
+        if (!selectedCellId) return;
+        const textSelection = window.getSelection()?.toString();
+        if (textSelection && textSelection.length > 0) return;
+        e.preventDefault();
+        handleCopyCell(selectedCellId);
+      } else if (key === 'd') {
+        if (!selectedCellId) return;
+        e.preventDefault();
+        handleDuplicateCell(selectedCellId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo]);
+  }, [
+    exportModalOpen,
+    featuresModalOpen,
+    handleCopyCell,
+    handleDuplicateCell,
+    handleUndo,
+    selectedCellId,
+    uploadModalOpen,
+  ]);
 
-  // Global Ctrl+V / Cmd+V clipboard paste for images or PDFs -> opens UploadModal with the pasted file
+  // Global Ctrl+V / Cmd+V: paste copied cell onto selected cell (file paste upload only runs when UploadModal is open)
   useEffect(() => {
     const onGlobalPaste = (e: ClipboardEvent) => {
-      if (uploadModalOpen) return;
-      const file = extractClipboardRoutineFile(e.clipboardData);
-      if (!file) return;
-      e.preventDefault();
-      setPastedRoutineFile(file);
-      setUploadModalOpen(true);
+      if (uploadModalOpen || exportModalOpen || featuresModalOpen) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (copiedCell && selectedCellId) {
+        e.preventDefault();
+        handlePasteCell(selectedCellId);
+      }
     };
     window.addEventListener('paste', onGlobalPaste);
     return () => window.removeEventListener('paste', onGlobalPaste);
-  }, [uploadModalOpen]);
+  }, [
+    copiedCell,
+    exportModalOpen,
+    featuresModalOpen,
+    handlePasteCell,
+    selectedCellId,
+    uploadModalOpen,
+  ]);
 
   const selectedCell =
     selectedCellId ? schedule.cells.find((c) => c.id === selectedCellId) ?? null : null;
@@ -415,7 +523,7 @@ export default function App() {
             type="button"
             onClick={() => setUploadModalOpen(true)}
             aria-label="Upload routine"
-            title="Upload Routine (or press Ctrl+V)"
+            title="Upload Routine (PDF or Image)"
             className="inline-flex items-center gap-1.5 p-1 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
           >
             <Upload className="w-3.5 h-3.5 shrink-0" />
@@ -549,29 +657,42 @@ export default function App() {
             ))}
           </select>
 
-          {/* Global Font Size Stepper */}
+          {/* Global Font Size Stepper & Picker (7px–22px) */}
           <div className="hidden md:inline-flex items-center border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-800 overflow-hidden">
             <button
               type="button"
               aria-label="Decrease sheet font size"
               onClick={() =>
                 handleUpdateScheduleFields({
-                  globalFontSize: Math.max(10, schedule.globalFontSize - 1),
+                  globalFontSize: Math.max(MIN_FONT_SIZE, schedule.globalFontSize - 1),
                 })
               }
               className="px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
             >
               <Minus className="w-3 h-3" />
             </button>
-            <span className="px-2 text-xs font-medium tabular-nums text-slate-700 dark:text-slate-200">
-              {schedule.globalFontSize}px
-            </span>
+            <select
+              aria-label="Sheet font size"
+              value={schedule.globalFontSize}
+              onChange={(e) =>
+                handleUpdateScheduleFields({
+                  globalFontSize: Number(e.target.value),
+                })
+              }
+              className="bg-transparent px-1 py-1 text-xs font-medium tabular-nums text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+            >
+              {FONT_SIZE_OPTIONS.map((sz) => (
+                <option key={sz} value={sz} className="bg-white dark:bg-slate-800">
+                  {sz}px
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               aria-label="Increase sheet font size"
               onClick={() =>
                 handleUpdateScheduleFields({
-                  globalFontSize: Math.min(18, schedule.globalFontSize + 1),
+                  globalFontSize: Math.min(MAX_FONT_SIZE, schedule.globalFontSize + 1),
                 })
               }
               className="px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
@@ -612,7 +733,7 @@ export default function App() {
             </button>
           </div>
 
-          {/* Undo & Reset */}
+          {/* Undo & Load Sample */}
           <button
             type="button"
             onClick={handleUndo}
@@ -627,11 +748,11 @@ export default function App() {
           <button
             type="button"
             onClick={handleLoadSample}
-            aria-label="Reset to default sample routine"
-            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            aria-label="Load sample routine"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/80 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100/80 dark:hover:bg-teal-900/50 transition-colors whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset</span>
+            <LayoutTemplate className="w-3.5 h-3.5 shrink-0" />
+            <span>Load Sample</span>
           </button>
         </div>
 
@@ -676,8 +797,12 @@ export default function App() {
             inspectorTarget={inspectorTarget}
             customLogoUrl={customLogoUrl}
             customIcons={customIcons}
+            hasCopiedCell={Boolean(copiedCell)}
             onUpdateCell={handleUpdateCell}
             onApplyColorToCourse={handleApplyColorToCourse}
+            onCopyCell={handleCopyCell}
+            onPasteCell={handlePasteCell}
+            onDuplicateCell={handleDuplicateCell}
             onMergeRight={handleMergeRight}
             onShrinkRight={handleShrinkRight}
             onSplitHorizontal={handleSplitHorizontal}
@@ -711,9 +836,13 @@ export default function App() {
                 inspectorTarget={inspectorTarget}
                 customLogoUrl={customLogoUrl}
                 customIcons={customIcons}
+                hasCopiedCell={Boolean(copiedCell)}
                 onCloseMobile={() => setMobileInspectorOpen(false)}
                 onUpdateCell={handleUpdateCell}
                 onApplyColorToCourse={handleApplyColorToCourse}
+                onCopyCell={handleCopyCell}
+                onPasteCell={handlePasteCell}
+                onDuplicateCell={handleDuplicateCell}
                 onMergeRight={handleMergeRight}
                 onShrinkRight={handleShrinkRight}
                 onSplitHorizontal={handleSplitHorizontal}
@@ -741,12 +870,7 @@ export default function App() {
       {/* Modals */}
       <UploadModal
         open={uploadModalOpen}
-        initialFile={pastedRoutineFile}
-        onInitialFileConsumed={() => setPastedRoutineFile(null)}
-        onClose={() => {
-          setUploadModalOpen(false);
-          setPastedRoutineFile(null);
-        }}
+        onClose={() => setUploadModalOpen(false)}
         onExtracted={handleExtractedSchedule}
         onLoadSample={handleLoadSample}
         onStartBlank={handleStartBlank}

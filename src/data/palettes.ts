@@ -3,11 +3,20 @@ import { ColorPalette, FontFamilyId } from '../types/routine';
 export const FONT_FAMILIES: { id: FontFamilyId; label: string; sample: string }[] = [
   { id: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans', sample: 'Clean Academic' },
   { id: 'DM Sans', label: 'DM Sans', sample: 'Geometric Minimal' },
+  { id: 'Liberation Serif', label: 'Liberation Serif', sample: 'Standard Document' },
+  { id: 'Merriweather', label: 'Merriweather', sample: 'Classic Serif' },
   { id: 'Manrope', label: 'Manrope', sample: 'Modern Technical' },
   { id: 'Outfit', label: 'Outfit', sample: 'Crisp Display' },
-  { id: 'Merriweather', label: 'Merriweather', sample: 'Classic Serif' },
+  { id: 'Montserrat', label: 'Montserrat', sample: 'Geometric Editorial' },
   { id: 'JetBrains Mono', label: 'JetBrains Mono', sample: 'Monospace Grid' },
 ];
+
+export const MIN_FONT_SIZE = 7;
+export const MAX_FONT_SIZE = 22;
+export const FONT_SIZE_OPTIONS: number[] = Array.from(
+  { length: MAX_FONT_SIZE - MIN_FONT_SIZE + 1 },
+  (_, i) => MIN_FONT_SIZE + i
+);
 
 export const COLOR_PALETTES: ColorPalette[] = [
   {

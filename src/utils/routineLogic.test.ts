@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_ROUTINE } from '../data/defaultRoutine';
+import { jsPDF } from 'jspdf';
+import { createBlankRoutine, DEFAULT_ROUTINE } from '../data/defaultRoutine';
+import { FONT_SIZE_OPTIONS, MAX_FONT_SIZE, MIN_FONT_SIZE } from '../data/palettes';
+import {
+  attachPdfHyperlinks,
+  computeExportPdfLinks,
+  getPaperDimensions,
+} from './exporter';
 import {
   addDayRow,
   applyColorPalette,
@@ -8,12 +15,15 @@ import {
   buildDayGrid,
   canMergeVertically,
   deleteCell,
+  duplicateCell,
+  extractCellPayload,
   mergeCellRight,
   mergeCellVertically,
   moveDayRow,
   moveOrSwapCell,
   normalizeExtractedSchedule,
   parseStoredSchedule,
+  pasteCellPayload,
   removeDayRow,
   renameDay,
   sanitizeHyperlink,
@@ -249,4 +259,114 @@ test('day row helpers add FRI/SAT, rename, reorder, and remove days while remapp
   assert.equal(withoutMon.days[1], 'TUES');
   assert.equal(withoutMon.cells.some((c) => c.id === 'mon-4331'), false);
   assert.equal(withoutMon.cells.find((c) => c.id === 'tue-4107')?.dayIndex, 1);
+});
+
+test('copy, paste, and duplicate cell helpers preserve styling and find clean non-overlapping slots', () => {
+  const styledSource = {
+    ...DEFAULT_ROUTINE,
+    cells: DEFAULT_ROUTINE.cells.map((c) =>
+      c.id === 'sun-4331'
+        ? {
+            ...c,
+            customNote: 'Quiz next week',
+            style: { italic: true, textAlign: 'left' as const },
+          }
+        : c
+    ),
+  };
+
+  // Copy SUN EEE 4331 and paste onto TUES EEE 4105 (keeping target coordinates)
+  const payload = extractCellPayload(styledSource, 'sun-4331');
+  assert.ok(payload);
+  assert.equal(payload.courseCode, 'EEE 4331');
+
+  const pasted = pasteCellPayload(styledSource, 'tue-4105', payload);
+  const target = pasted.cells.find((c) => c.id === 'tue-4105');
+  assert.equal(target?.dayIndex, 2);
+  assert.equal(target?.startSlot, 2);
+  assert.equal(target?.courseCode, 'EEE 4331');
+  assert.equal(target?.customNote, 'Quiz next week');
+  assert.equal(target?.style?.textAlign, 'left');
+
+  // Duplicate TUES EEE 4106 (D2) (slots 3..5, colSpan 3) -> should duplicate into empty slots 6..8 on TUES
+  const { schedule: duped, newCellId } = duplicateCell(DEFAULT_ROUTINE, 'tue-4106-d2');
+  assert.ok(newCellId);
+  const dupCell = duped.cells.find((c) => c.id === newCellId);
+  assert.equal(dupCell?.dayIndex, 2);
+  assert.equal(dupCell?.startSlot, 6);
+  assert.equal(dupCell?.colSpan, 3);
+  assert.equal(dupCell?.courseCode, 'EEE 4106');
+});
+
+test('blank grid and default schedules keep no logo by default and support 7px–22px font sizes', () => {
+  const blank = createBlankRoutine();
+  assert.equal(blank.cells.length, 0);
+  assert.equal(blank.header.showDefaultCrest, false);
+  assert.equal(DEFAULT_ROUTINE.header.showDefaultCrest, false);
+
+  const extracted = normalizeExtractedSchedule({
+    institutionName: 'Demo',
+    days: ['SUN'],
+    timeSlots: ['08:00-08:50'],
+    cells: [],
+  });
+  assert.equal(extracted.header.showDefaultCrest, false);
+
+  assert.equal(MIN_FONT_SIZE, 7);
+  assert.equal(MAX_FONT_SIZE, 22);
+  assert.equal(FONT_SIZE_OPTIONS[0], 7);
+  assert.equal(FONT_SIZE_OPTIONS[FONT_SIZE_OPTIONS.length - 1], 22);
+  assert.equal(FONT_SIZE_OPTIONS.length, 16);
+});
+
+test('computeExportPdfLinks and attachPdfHyperlinks emit clickable URI annotations inside exported PDF', () => {
+  const linkedSchedule = {
+    ...DEFAULT_ROUTINE,
+    cells: DEFAULT_ROUTINE.cells.map((c) => {
+      if (c.id === 'sun-4331') return { ...c, hyperlink: 'https://classroom.google.com/c/vlsi' };
+      if (c.id === 'tue-4106-d2') return { ...c, hyperlink: 'aust.edu/lab-manual' };
+      if (c.id === 'sun-4105') return { ...c, hyperlink: 'javascript:alert(1)' };
+      return c;
+    }),
+  };
+
+  const options = {
+    format: 'pdf' as const,
+    paperSize: 'a4' as const,
+    orientation: 'landscape' as const,
+    includeLegend: false,
+    scale: 2,
+    watermarkText: 'THP',
+  };
+
+  const links = computeExportPdfLinks(linkedSchedule, options);
+  assert.equal(links.length, 2);
+
+  const { widthMm, heightMm } = getPaperDimensions(options.paperSize, options.orientation);
+  for (const link of links) {
+    assert.ok(link.xMm > 0 && link.xMm < widthMm);
+    assert.ok(link.yMm > 0 && link.yMm < heightMm);
+    assert.ok(link.wMm > 0 && link.xMm + link.wMm <= widthMm);
+    assert.ok(link.hMm > 0 && link.yMm + link.hMm <= heightMm);
+  }
+
+  const vlsiLink = links.find((l) => l.cellId === 'sun-4331');
+  const labLink = links.find((l) => l.cellId === 'tue-4106-d2');
+  assert.equal(vlsiLink?.url, 'https://classroom.google.com/c/vlsi');
+  assert.equal(labLink?.url, 'https://aust.edu/lab-manual');
+  // 3-slot lab cell should be roughly 3x wider than 1-slot lecture cell
+  assert.ok((labLink?.wMm ?? 0) > (vlsiLink?.wMm ?? 0) * 2.5);
+
+  const pdf = new jsPDF({
+    orientation: options.orientation,
+    unit: 'mm',
+    format: [widthMm, heightMm],
+    compress: false,
+  });
+  attachPdfHyperlinks(pdf, links);
+  const rawPdf = pdf.output();
+  assert.ok(rawPdf.includes('/Subtype /Link'));
+  assert.ok(rawPdf.includes('https://classroom.google.com/c/vlsi'));
+  assert.ok(rawPdf.includes('https://aust.edu/lab-manual'));
+  assert.equal(rawPdf.includes('javascript:alert'), false);
 });
